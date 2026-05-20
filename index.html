@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Superhero City Rescue</title>
+    <style>
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background: #111;
+            color: #fff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+        #setup-screen {
+            background: #222;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 0 20px rgba(255,255,255,0.2);
+            text-align: center;
+            max-width: 400px;
+            width: 90%;
+        }
+        .form-group {
+            margin-bottom: 15px;
+            text-align: left;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+        select, input[type="color"] {
+            width: 100%;
+            padding: 8px;
+            border-radius: 5px;
+            border: none;
+            box-sizing: border-box;
+        }
+        button {
+            background: #ff3333;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            font-size: 16px;
+            border-radius: 5px;
+            cursor: pointer;
+            width: 100%;
+            font-weight: bold;
+            margin-top: 10px;
+        }
+        button:hover { background: #ff5555; }
+        #game-container {
+            display: none;
+            position: relative;
+        }
+        canvas {
+            background: linear-gradient(to bottom, #0d1b2a, #1b263b, #415a77);
+            border: 4px solid #fff;
+            box-shadow: 0 0 20px rgba(0,0,0,0.8);
+        }
+        #ui {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            font-size: 20px;
+            font-weight: bold;
+            text-shadow: 2px 2px #000;
+            pointer-events: none;
+        }
+        #controls-hint {
+            margin-top: 10px;
+            color: #aaa;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- CHARACTER CREATION SCREEN -->
+    <div id="setup-screen">
+        <h2>Create Your Hero</h2>
+        <div class="form-group">
+            <label>Gender Base:</label>
+            <select id="gender">
+                <option value="boy">Boy (Shorter Hair)</option>
+                <option value="girl">Girl (Longer Hair)</option>
+            </select>
+        </div>
+        <div class="form-group">
+            <label>Skin Color:</label>
+            <input type="color" id="skinColor" value="#ffdbac">
+        </div>
+        <div class="form-group">
+            <label>Outfit Color:</label>
+            <input type="color" id="outfitColor" value="#ff0000">
+        </div>
+        <div class="form-group">
+            <label>Cape:</label>
+            <select id="cape">
+                <option value="yes">Cape</option>
+                <option value="no">No Cape</option>
+            </select>
+        </div>
+        <div class="form-group">
+            <label>Super Power:</label>
+            <select id="power">
+                <option value="speed">Super Speed (Fast Ground Movement)</option>
+                <option value="flight">Flight (Fly with UP/DOWN arrows)</option>
+            </select>
+        </div>
+        <button onclick="startGame()">LAUNCH GAME</button>
+    </div>
+
+    <!-- GAMEPLAY SCREEN -->
+    <div id="game-container">
+        <div id="ui">Hostages Saved: <span id="score">0</span></div>
+        <canvas id="gameCanvas" width="800" height="500"></canvas>
+        <div id="controls-hint" id="hintText">Controls: Left/Right Arrows to move.</div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Game Configuration & State
+        let score = 0;
+        let gameActive = false;
+        let keys = {};
+
+        // Hero Properties
+        let hero = {
+            x: 100,
+            y: 400,
+            width: 40,
+            height: 60,
+            speed: 5,
+            gender: 'boy',
+            skinColor: '#ffdbac',
+            outfitColor: '#ff0000',
+            hasCape: true,
+            power: 'speed'
+        };
+
+        // Hostage/Crime Properties (Always on the ground)
+        let hostage = {
+            x: 600,
+            y: 410,
+            width: 30,
+            height: 50,
+            savedTextTimer: 0
+        };
+
+        // Background Buildings Data
+        let buildings = [];
+        for (let i = 0; i < 15; i++) {
+            buildings.push({
+                x: i * 60,
+                width: 55,
+                height: 150 + Math.random() * 200,
+                color: '#1c2541'
+            });
+        }
+
+        function startGame() {
+            // Read Customization inputs
+            hero.gender = document.getElementById('gender').value;
+            hero.skinColor = document.getElementById('skinColor').value;
+            hero.outfitColor = document.getElementById('outfitColor').value;
+            hero.hasCape = document.getElementById('cape').value === 'yes';
+            hero.power = document.getElementById('power').value;
+
+            // Apply stats based on power
+            if (hero.power === 'speed') {
+                hero.speed = 12; // Much faster
+                document.getElementById('controls-hint').innerText = "Controls: LEFT / RIGHT Arrow Keys to sprint!";
+            } else {
+                hero.speed = 5;  // Normal horizontal speed
+                document.getElementById('controls-hint').innerText = "Controls: LEFT / RIGHT to move. UP / DOWN Arrow Keys to fly!";
+            }
+
+            // Swap Screens
+            document.getElementById('setup-screen').style.display = 'none';
+            document.getElementById('game-container').style.display = 'block';
+
+            gameActive = true;
+            spawnHostage();
+            gameLoop();
+        }
+
+        function spawnHostage() {
+            // Keep hostage strictly on ground level (Y coordinate 410)
+            hostage.x = 100 + Math.random() * (canvas.width - 200);
+        }
+
+        // Handle Keyboard Input
+        window.addEventListener('keydown', (e) => keys[e.code] = true);
+        window.addEventListener('keyup', (e) => keys[e.code] = false);
+
+        function update() {
+            // Horizontal Movement (Both Powers)
+            if (keys['ArrowRight']) hero.x += hero.speed;
+            if (keys['ArrowLeft']) hero.x -= hero.speed;
+
+            // Vertical Movement (Flight Only)
+            if (hero.power === 'flight') {
+                if (keys['ArrowUp']) hero.y -= hero.speed;
+                if (keys['ArrowDown']) hero.y += hero.speed;
+
+                // Flight boundaries
+                if (hero.y < 50) hero.y = 50;
+                if (hero.y > 400) hero.y = 400;
+            } else {
+                // Ground lock for Speed power
+                hero.y = 400;
+            }
+
+            // Screen boundaries for hero
+            if (hero.x < 0) hero.x = 0;
+            if (hero.x > canvas.width - hero.width) hero.x = canvas.width - hero.width;
+
+            // Collision Check with Hostage
+            if (hero.x < hostage.x + hostage.width &&
+                hero.x + hero.width > hostage.x &&
+                hero.y < hostage.y + hostage.height &&
+                hero.y + hero.height > hostage.y) {
+                
+                score++;
+                document.getElementById('score').innerText = score;
+                hostage.savedTextTimer = 30; // Show "Thank you!" text frame count
+                spawnHostage();
+            }
+
+            if (hostage.savedTextTimer > 0) hostage.savedTextTimer--;
+        }
+
+        function draw() {
+            // Clear canvas
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // 1. Draw City Background
+            buildings.forEach(b => {
+                ctx.fillStyle = b.color;
+                ctx.fillRect(b.x, canvas.height - b.height, b.width, b.height);
+                // Windows
+                ctx.fillStyle = '#e0aaff';
+                for(let wy = canvas.height - b.height + 10; wy < canvas.height - 20; wy += 30) {
+                    ctx.fillRect(b.x + 10, wy, 10, 15);
+                    ctx.fillRect(b.x + 35, wy, 10, 15);
+                }
+            });
+
+            // 2. Draw Ground
+            ctx.fillStyle = '#0b0c10';
+            ctx.fillRect(0, 460, canvas.width, 40);
+
+            // 3. Draw Hostage (On the ground)
+            ctx.fillStyle = '#ffb703'; // Hostage clothes
+            ctx.fillRect(hostage.x, hostage.y + 15, hostage.width, 35);
+            ctx.fillStyle = '#ffdbac'; // Hostage head
+            ctx.beginPath();
+            ctx.arc(hostage.x + hostage.width/2, hostage.y + 10, 10, 0, Math.PI * 2);
+            ctx.fill();
+            // Hostage Ropes/Binding look
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(hostage.x + 5, hostage.y + 20, hostage.width - 10, 15);
+
+            // Pop-up text when saved
+            if (hostage.savedTextTimer > 0) {
+                ctx.fillStyle = '#00ffcc';
+                ctx.font = 'bold 16px Arial';
+                ctx.fillText("Thank you, Superhero!", hero.x - 30, hero.y - 15);
+            }
+
+            // 4. Draw Custom Superhero
+            // Cape (Drawn behind hero)
+            if (hero.hasCape) {
+                ctx.fillStyle = '#d90429';
+                ctx.beginPath();
+                ctx.moveTo(hero.x + hero.width / 2, hero.y + 15);
+                // Cape waves back slightly when moving
+                let capeWave = keys['ArrowRight'] ? -15 : (keys['ArrowLeft'] ? 15 : 0);
+                ctx.lineTo(hero.x + capeWave, hero.y + hero.height - 5);
+                ctx.lineTo(hero.x + hero.width + capeWave, hero.y + hero.height - 5);
+                ctx.closePath();
+                ctx.fill();
+            }
+
+            // Suit Body
+            ctx.fillStyle = hero.outfitColor;
+            ctx.fillRect(hero.x, hero.y + 15, hero.width, hero.height - 15);
+
+            // Head
+            ctx.fillStyle = hero.skinColor;
+            ctx.beginPath();
+            ctx.arc(hero.x + hero.width / 2, hero.y + 10, 12, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Hair (Based on Gender Selection)
+            ctx.fillStyle = '#4a3728'; 
+            if (hero.gender === 'girl') {
+                ctx.fillRect(hero.x + 5, hero.y, hero.width - 10, 8); // Top hair
+                ctx.fillRect(hero.x + 4, hero.y, 6, 22); // Long hair left side
+                ctx.fillRect(hero.x + hero.width - 10, hero.y, 6, 22); // Long hair right side
+            } else {
+                ctx.fillRect(hero.x + 6, hero.y - 2, hero.width - 12, 8); // Short hair top
+            }
+
+            // Mask visual anchor
+            ctx.fillStyle = '#000';
+            ctx.fillRect(hero.x + hero.width/2 - 8, hero.y + 6, 16, 5);
+
+            // Speed trail effect
+            if (hero.power === 'speed' && (keys['ArrowRight'] || keys['ArrowLeft'])) {
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+                let trailOffset = keys['ArrowRight'] ? -20 : 20;
+                ctx.fillRect(hero.x + trailOffset, hero.y + 15, hero.width, hero.height - 15);
+            }
+        }
+
+        function gameLoop() {
+            if (!gameActive) return;
+            update();
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+    </script>
+</body>
+</html>
